@@ -12,19 +12,25 @@ import { useState, useRef, useEffect } from 'react';
  *
  * @param {Object} props
  * @param {Array<{role: string, text: string}>} props.messages - Danh sách tin nhắn
- * @param {boolean} props.isProcessing - Đang ghi âm/xử lý
+ * @param {boolean} props.isProcessing - Backward-compatible busy flag
+ * @param {'idle'|'listening'|'answering'} props.status - Trạng thái hiện tại của voice/chat
  * @param {function} props.onSendMessage - Callback gửi tin nhắn (text)
  * @param {function} props.onMicPress - Callback khi người dùng bấm nút micro
  */
 export default function VoiceChat({
   messages = [],
   isProcessing = false,
+  status = 'idle',
   onSendMessage,
   onMicPress,
 }) {
   const [inputText, setInputText] = useState('');
   const chatEndRef = useRef(null);
   const inputRef = useRef(null);
+  const currentStatus = status || (isProcessing ? 'answering' : 'idle');
+  const isBusy = currentStatus === 'listening' || currentStatus === 'answering';
+  const isListening = currentStatus === 'listening';
+  const statusLabel = isListening ? 'Đang nghe' : 'Đang trả lời';
 
   // Auto scroll xuống cuối khi có tin nhắn mới
   useEffect(() => {
@@ -37,8 +43,6 @@ export default function VoiceChat({
 
     if (onSendMessage) {
       onSendMessage(text);
-    } else {
-      console.log('[VoiceChat] User gửi:', text);
     }
     setInputText('');
   };
@@ -53,8 +57,6 @@ export default function VoiceChat({
   const handleMicPress = () => {
     if (onMicPress) {
       onMicPress();
-    } else {
-      console.log('[VoiceChat] Mic pressed — waiting for speech wiring');
     }
   };
 
@@ -66,7 +68,7 @@ export default function VoiceChat({
       </h3>
 
       {/* ═══ Chat Messages ═══ */}
-      {messages.length > 0 && (
+      {(messages.length > 0 || isBusy) && (
         <div className="message-list chat-messages" role="log" aria-label="Cuộc hội thoại">
           {messages.map((msg, index) => (
             <div
@@ -80,10 +82,10 @@ export default function VoiceChat({
           ))}
 
           {/* Đang xử lý — hiện loading trong chat */}
-          {isProcessing && (
+          {isBusy && (
             <div className="chat-bubble chat-bubble-assistant">
               <span className="chat-thinking">
-                Đang trả lời
+                {statusLabel}
                 <span className="loading-dots" aria-hidden="true">
                   <span></span>
                   <span></span>
@@ -107,20 +109,20 @@ export default function VoiceChat({
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
           onKeyDown={handleKeyDown}
-          disabled={isProcessing}
+          disabled={isBusy}
           id="input-question"
           aria-label="Gõ câu hỏi"
         />
 
         <button
-          className={`btn btn-icon btn-mic ${isProcessing ? 'pulse recording' : ''}`}
+          className={`btn btn-icon btn-mic ${isListening ? 'pulse recording' : ''}`}
           onClick={handleMicPress}
-          disabled={isProcessing}
+          disabled={currentStatus === 'answering'}
           id="btn-mic"
-          aria-label={isProcessing ? 'Đang ghi âm...' : 'Nhấn để hỏi bằng giọng nói'}
+          aria-label={isListening ? 'Dừng nghe' : 'Nhấn để hỏi bằng giọng nói'}
           type="button"
         >
-          {isProcessing
+          {isListening
             ? <Square className="input-action-icon" size={22} strokeWidth={2.4} aria-hidden="true" />
             : <Mic className="input-action-icon" size={24} strokeWidth={2.4} aria-hidden="true" />}
         </button>
@@ -128,7 +130,7 @@ export default function VoiceChat({
         <button
           className="btn btn-primary btn-send"
           onClick={handleSend}
-          disabled={!inputText.trim() || isProcessing}
+          disabled={!inputText.trim() || isBusy}
           id="btn-send"
           aria-label="Gửi câu hỏi"
           type="button"

@@ -8,9 +8,26 @@ import ErrorMessage from '../components/ErrorMessage';
 import VoiceChat from '../components/VoiceChat';
 import { compressImage } from '../lib/imageUtils';
 import { analyzeImage, askQuestion } from '../lib/api';
-import { speak, stopSpeaking, startListening, prepareSpeechPlayback } from '../lib/speech';
+import { registerServiceWorker } from '../lib/registerPwa';
+import { speak, stopSpeaking, startListening, stopListening, prepareSpeechPlayback } from '../lib/speech';
 
 const INITIAL_ERROR_MESSAGE = 'Xin lỗi, tôi chưa đọc được ảnh này. Bạn thử chụp lại rõ hơn nhé?';
+const DEMO_RESULT = {
+  rawText: `PARACETAMOL 500mg
+Uống 1 viên/lần.
+Ngày uống 3 lần sau khi ăn.
+Không uống quá 8 viên trong 24 giờ.
+Nếu đau hoặc sốt kéo dài, hỏi bác sĩ hoặc dược sĩ.`,
+  type: 'thuốc',
+  explanation:
+    'Đây là thuốc Paracetamol 500mg. Mỗi lần uống 1 viên, ngày uống 3 lần sau bữa ăn. Không uống quá 8 viên trong một ngày. Nếu vẫn đau hoặc sốt lâu, hãy hỏi bác sĩ hoặc dược sĩ.',
+  keyPoints: [
+    'Mỗi lần uống 1 viên.',
+    'Một ngày uống 3 lần, sau khi ăn.',
+    'Không uống quá 8 viên trong 24 giờ.',
+    'Nếu chưa chắc, hỏi bác sĩ hoặc dược sĩ.',
+  ],
+};
 
 export default function Home() {
   const [screen, setScreen] = useState('camera');
@@ -26,6 +43,10 @@ export default function Home() {
 
   // Dừng đọc khi rời trang.
   useEffect(() => () => stopSpeaking(), []);
+
+  useEffect(() => {
+    registerServiceWorker();
+  }, []);
 
   // Chụp ảnh, nén, gọi GPT-4o Vision, hiện kết quả rồi tự đọc to (C01)
   const understandFile = async (file) => {
@@ -55,6 +76,21 @@ export default function Home() {
   const handleCapture = (file) => {
     prepareSpeechPlayback();
     void understandFile(file);
+  };
+
+  const handleDemo = () => {
+    prepareSpeechPlayback();
+    stopSpeaking();
+    setLastFile(null);
+    setResult(DEMO_RESULT);
+    setChatMessages([
+      {
+        role: 'assistant',
+        text: 'Đây là bản mẫu để bạn thử nhanh khi chưa có ảnh hoặc chưa cấu hình API key.',
+      },
+    ]);
+    setScreen('result');
+    speak(DEMO_RESULT.explanation);
   };
 
   const handleNewCapture = () => {
@@ -112,7 +148,12 @@ export default function Home() {
 
   // C02: bấm mic để nghe câu hỏi tiếng Việt rồi gửi đi. Lỗi thì đọc to để người già nghe.
   const handleMicPress = async () => {
-    if (isAsking || isListening) return;
+    if (isAsking) return;
+    if (isListening) {
+      stopListening();
+      setIsListening(false);
+      return;
+    }
 
     prepareSpeechPlayback();
     stopSpeaking();
@@ -129,7 +170,7 @@ export default function Home() {
 
   return (
     <>
-      {screen === 'camera' && <CameraCapture onCapture={handleCapture} />}
+      {screen === 'camera' && <CameraCapture onCapture={handleCapture} onDemo={handleDemo} />}
 
       {screen === 'loading' && <LoadingState message="Đang đọc ảnh bằng AI..." />}
 
@@ -153,7 +194,7 @@ export default function Home() {
           />
           <VoiceChat
             messages={chatMessages}
-            isProcessing={isAsking || isListening}
+            status={isListening ? 'listening' : isAsking ? 'answering' : 'idle'}
             onSendMessage={handleSendMessage}
             onMicPress={handleMicPress}
           />

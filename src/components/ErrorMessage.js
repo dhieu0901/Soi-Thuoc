@@ -21,16 +21,12 @@ export default function ErrorMessage({
   const handleRetry = () => {
     if (onRetry) {
       onRetry();
-    } else {
-      console.log('[ErrorMessage] User bấm THỬ LẠI');
     }
   };
 
   const handleNewCapture = () => {
     if (onNewCapture) {
       onNewCapture();
-    } else {
-      console.log('[ErrorMessage] User bấm CHỤP LẠI');
     }
   };
 

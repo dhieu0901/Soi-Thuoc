@@ -258,18 +258,38 @@ export function speak(text) {
 // ===== DG-C02: STT — nhận giọng nói tiếng Việt (Web Speech Recognition) =====
 
 const STT_TIMEOUT_MS = 10_000; // tự dừng nếu im lặng 10s
+const RECORDER_MIME_TYPES = [
+  "audio/webm;codecs=opus",
+  "audio/webm",
+  "audio/mp4",
+  "audio/mpeg",
+];
 
 function getRecognitionCtor() {
   if (typeof window === "undefined") return null;
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
 }
 
-/** Trình duyệt có nhận giọng nói không? (iOS Safari thường KHÔNG, UI dùng ô gõ chữ). */
+function getRecorderMimeType() {
+  if (typeof MediaRecorder === "undefined") return "";
+  return RECORDER_MIME_TYPES.find((type) => MediaRecorder.isTypeSupported(type)) || "";
+}
+
+function hasServerTranscriptionSupport() {
+  return (
+    typeof navigator !== "undefined" &&
+    !!navigator.mediaDevices?.getUserMedia &&
+    typeof MediaRecorder !== "undefined"
+  );
+}
+
+/** Trình duyệt có nhận giọng nói không? Ưu tiên Web Speech, fallback ghi âm + /api/stt. */
 export function hasSpeechRecognition() {
-  return !!getRecognitionCtor();
+  return !!getRecognitionCtor() || hasServerTranscriptionSupport();
 }
 
 let _recognition = null;
+let _recorderSession = null;
 
 /** Dừng nhận giọng nói đang chạy (nếu có). */
 export function stopListening() {
@@ -282,6 +302,134 @@ export function stopListening() {
     }
     _recognition = null;
   }
+
+  const session = _recorderSession;
+  if (session) {
+    clearTimeout(session.timer);
+    if (session.recorder && session.recorder.state === "recording") {
+      try {
+        session.recorder.stop();
+      } catch {
+        /* noop */
+      }
+    }
+  }
+}
+
+function extensionForMimeType(mimeType) {
+  const clean = String(mimeType || "").split(";")[0].trim().toLowerCase();
+  if (clean.includes("mp4")) return "mp4";
+  if (clean.includes("mpeg") || clean.includes("mp3")) return "mp3";
+  return "webm";
+}
+
+async function transcribeAudioBlob(blob) {
+  const formData = new FormData();
+  const mimeType = blob.type || "audio/webm";
+  formData.append("audio", blob, `speech.${extensionForMimeType(mimeType)}`);
+
+  const res = await fetch("/api/stt", {
+    method: "POST",
+    body: formData,
+  });
+
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+
+  if (!res.ok) {
+    throw new Error(data?.error || "Tôi chưa nghe rõ, bạn thử lại nhé.");
+  }
+
+  const text = typeof data?.text === "string" ? data.text.trim() : "";
+  if (!text) {
+    throw new Error("Tôi chưa nghe rõ, bạn thử lại nhé.");
+  }
+  return text;
+}
+
+async function startServerTranscription() {
+  if (!hasServerTranscriptionSupport()) {
+    throw new Error("Thiết bị không hỗ trợ nói. Bạn gõ câu hỏi giúp tôi nhé.");
+  }
+
+  stopSpeaking(); // tránh micro thu lại giọng đọc của app
+  stopListening(); // chỉ một phiên nghe tại một thời điểm
+
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (error) {
+    if (error?.name === "NotAllowedError" || error?.name === "SecurityError") {
+      throw new Error("Bạn cần cho phép dùng micro để hỏi bằng giọng nói.");
+    }
+    throw new Error("Không bật được micro, bạn thử lại nhé.");
+  }
+
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    const mimeType = getRecorderMimeType();
+    let recorder;
+    let settled = false;
+    let timer;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      stream.getTracks().forEach((track) => track.stop());
+      if (_recorderSession?.recorder === recorder) {
+        _recorderSession = null;
+      }
+    };
+
+    const finish = async () => {
+      if (settled) return;
+      settled = true;
+      try {
+        const audioType = recorder.mimeType || mimeType || "audio/webm";
+        const blob = new Blob(chunks, { type: audioType });
+        if (!blob.size) {
+          throw new Error("Tôi chưa nghe rõ, bạn thử lại nhé.");
+        }
+        const text = await transcribeAudioBlob(blob);
+        resolve(text);
+      } catch (error) {
+        reject(error);
+      } finally {
+        cleanup();
+      }
+    };
+
+    try {
+      recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+    } catch {
+      cleanup();
+      reject(new Error("Thiết bị không hỗ trợ ghi âm. Bạn gõ câu hỏi giúp tôi nhé."));
+      return;
+    }
+
+    recorder.ondataavailable = (event) => {
+      if (event.data?.size) chunks.push(event.data);
+    };
+    recorder.onerror = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error("Ghi âm bị lỗi, bạn thử lại nhé."));
+    };
+    recorder.onstop = finish;
+
+    timer = setTimeout(() => {
+      if (recorder.state === "recording") {
+        recorder.stop();
+      }
+    }, STT_TIMEOUT_MS);
+
+    _recorderSession = { recorder, timer };
+    recorder.start();
+  });
 }
 
 /**
@@ -292,7 +440,7 @@ export function stopListening() {
 export function startListening() {
   const Ctor = getRecognitionCtor();
   if (!Ctor) {
-    return Promise.reject(new Error("Thiết bị không hỗ trợ nói. Bạn gõ câu hỏi giúp tôi nhé."));
+    return startServerTranscription();
   }
 
   stopSpeaking(); // tránh micro thu lại giọng đọc của app

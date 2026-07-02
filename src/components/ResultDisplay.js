@@ -68,16 +68,12 @@ export default function ResultDisplay({
   const handleListenAgain = () => {
     if (onListenAgain) {
       onListenAgain();
-    } else {
-      console.log('[ResultDisplay] NGHE LẠI — explanation:', explanation);
     }
   };
 
   const handleNewCapture = () => {
     if (onNewCapture) {
       onNewCapture();
-    } else {
-      console.log('[ResultDisplay] CHỤP MỚI');
     }
   };
 

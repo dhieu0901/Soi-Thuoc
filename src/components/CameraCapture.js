@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, Camera, CheckCircle2, Image as ImageIcon } from 'lucide-react';
+import { BookOpen, Camera, CheckCircle2, Image as ImageIcon, PlayCircle } from 'lucide-react';
 import { useEffect, useState, useRef } from 'react';
 
 /**
@@ -12,9 +12,10 @@ import { useEffect, useState, useRef } from 'react';
  * @param {Object} props
  * @param {function} props.onCapture - Callback nhận File khi user bấm "Đọc Giúp Tôi".
  * Person C sẽ convert File thành data URL/base64 rồi gửi API body { image }.
+ * @param {function} [props.onDemo] - Callback mở kết quả mẫu để thử nhanh app
  * @param {boolean} [props.disabled=false] - Disable interactions
  */
-export default function CameraCapture({ onCapture, disabled = false }) {
+export default function CameraCapture({ onCapture, onDemo, disabled = false }) {
   const [previewUrl, setPreviewUrl] = useState(null);
   const [selectedFile, setSelectedFile] = useState(null);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
@@ -55,7 +56,6 @@ export default function CameraCapture({ onCapture, disabled = false }) {
 
   const handleReadRequest = () => {
     if (selectedFile && onCapture) {
-      console.log('[CameraCapture] User bấm ĐỌC GIÚP TÔI — gửi file:', selectedFile.name, `(${(selectedFile.size / 1024).toFixed(0)}KB)`);
       onCapture(selectedFile);
     }
   };
@@ -150,11 +150,25 @@ export default function CameraCapture({ onCapture, disabled = false }) {
               </button>
             </div>
           )}
+
+          {onDemo && (
+            <button
+              className="btn btn-secondary demo-btn"
+              onClick={onDemo}
+              disabled={disabled}
+              type="button"
+            >
+              <PlayCircle className="button-icon" size={22} strokeWidth={2.3} aria-hidden="true" />
+              XEM THỬ BẢN MẪU
+            </button>
+          )}
         </div>
       ) : (
         /* ═══ Trạng thái 2: Đã chụp — Preview ═══ */
         <div className="camera-preview fade-in-up">
           <div className="preview-image-container">
+            {/* Local object URLs cannot be optimized by next/image. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={previewUrl}
               alt="Ảnh đã chụp"
@@ -274,6 +288,14 @@ export default function CameraCapture({ onCapture, disabled = false }) {
           min-height: 64px;
           font-size: var(--font-size-button);
           justify-content: center;
+        }
+
+        .demo-btn {
+          min-height: 64px;
+          margin-top: calc(var(--space-sm) * -1);
+          background: #fff7ed;
+          border-color: rgba(234, 88, 12, 0.28);
+          color: #7c2d12;
         }
 
         /* ── Preview State ── */

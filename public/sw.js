@@ -1,4 +1,4 @@
-/* eslint-env serviceworker */
+/* global self, caches */
 // public/sw.js — DG-C07 — Service worker tối giản & AN TOÀN cho "Soi Thuốc".
 // Nguyên tắc: KHÔNG cache API (dữ liệu động/cá nhân), network-first cho trang
 // (không bao giờ phục vụ app cũ kỹ), cache-first cho asset tĩnh, dọn cache cũ.
